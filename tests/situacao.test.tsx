@@ -307,7 +307,7 @@ test('a decisão tomada encerra a aberta e entra em Já decidido', async ($, on)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: QUESTION })).toBeUndefined()
   // Já decidido começa fechado: só o título e a contagem ficam à vista.
-  expect(await ui.find({ type: 'Text', text: '▸ Já decidido' })).toBeDefined()
+  expect(await ui.find({ key: 'secao-decidido', text: '▸ Abrir' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /mês anterior\.$/ })).toBeUndefined()
   await ui.press({ key: 'secao-decidido' })
   expect(
@@ -431,7 +431,7 @@ test('fechar uma seção esconde o conteúdo e vale para as próximas conversas'
   expect(await ui.find({ type: 'Button', text: 'TME' })).toBeDefined()
   await ui.press({ key: 'secao-termos' })
   expect(await ui.find({ type: 'Button', text: 'TME' })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: '▸ Termos' })).toBeDefined()
+  expect(await ui.find({ key: 'secao-termos', text: '▸ Abrir' })).toBeDefined()
   expect(stored.get('fechadas')).toEqual(['decidido', 'termos'])
   await ui.unmount()
 })
@@ -441,7 +441,7 @@ test('uma conversa nova abre com as seções que a pessoa deixou fechadas', asyn
   await $.session.start(SESSION)
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: '▸ Agora' })).toBeDefined()
+  expect(await ui.find({ key: 'secao-agora', text: '▸ Abrir' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'Ainda sem atividade.' })).toBeUndefined()
   await ui.unmount()
 })

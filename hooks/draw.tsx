@@ -54,7 +54,13 @@ type Section = {
   body: RenderElement
 }
 
-/** Um cartão com moldura; clicar no título abre e fecha o conteúdo. */
+// A cor dos títulos: uma cor do tema, que acompanha o claro e o escuro.
+const TITLE_COLOR: Color = 'suggestion'
+
+/**
+ * Um cartão com moldura e um botão que abre e fecha o conteúdo. Dentro de um
+ * botão o app ignora tamanho, peso e cor do texto: o título fica fora dele.
+ */
 const section = (scene: Scene, { id, title, aside, tone, body }: Section) => {
   const { Box, Button, Text } = scene.ui
   const isClosed = scene.view.closed.includes(id)
@@ -74,12 +80,20 @@ const section = (scene: Scene, { id, title, aside, tone, body }: Section) => {
         gap={1}
         marginBottom={isClosed ? 0 : 1}
       >
-        <Button key={`secao-${id}`} plain onPress={() => scene.onToggleSection(id)}>
-          <Text size="heading" weight="bold">{`${isClosed ? '▸' : '▾'} ${title}`}</Text>
-        </Button>
-        <Text color={tone} dimColor={tone === undefined}>
-          {aside}
-        </Text>
+        <Box flexDirection="column" flexShrink={1}>
+          <Text size="heading" weight="bold" color={tone ?? TITLE_COLOR}>
+            {title}
+          </Text>
+          <Text color={tone} dimColor={tone === undefined}>
+            {aside}
+          </Text>
+        </Box>
+        <Button
+          key={`secao-${id}`}
+          variant="secondary"
+          label={isClosed ? '▸ Abrir' : '▾ Fechar'}
+          onPress={() => scene.onToggleSection(id)}
+        />
       </Box>
       {!isClosed && body}
     </Box>
