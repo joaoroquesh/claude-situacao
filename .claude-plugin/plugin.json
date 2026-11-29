@@ -1,6 +1,6 @@
 {
   "name": "situacao",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Painel lateral com o que espera por você, a fase, os arquivos, os termos e o que já foi decidido na conversa",
   "author": { "name": "João Roque" },
   "types": "./types/index.d.ts"
