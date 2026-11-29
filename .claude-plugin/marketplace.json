@@ -1,0 +1,6 @@
+{
+  "name": "mods-situacao",
+  "description": "Situação: painel do Claude Code para não se perder numa conversa longa",
+  "owner": { "name": "João Roque" },
+  "plugins": [{ "name": "situacao", "source": "./" }]
+}
