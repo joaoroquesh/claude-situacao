@@ -354,6 +354,17 @@ export const withMessage = (board: Board): Board =>
     ? { ...board, decisions: board.decisions.filter(open => open.source === 'anotada') }
     : board
 
+/** A releitura da conversa deu estas perguntas por encerradas. */
+export const withClosed = (board: Board, questions: readonly string[]): Board =>
+  questions.length === 0
+    ? board
+    : {
+        ...board,
+        decisions: board.decisions.filter(
+          open => !questions.some(question => isSame(question, open.question)),
+        ),
+      }
+
 export const withoutDecision = (board: Board, id: string): Board => ({
   ...board,
   decisions: board.decisions.filter(open => open.id !== id),

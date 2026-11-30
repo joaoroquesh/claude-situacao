@@ -628,3 +628,75 @@ test('fora do Mac, o arquivo abre com o comando do sistema', async ($, on) => {
   expect(opened).toEqual([['xdg-open', '/projeto/painel.html']])
   await ui.unmount()
 })
+
+const RELIDA = JSON.stringify({
+  decisoes_abertas: [
+    {
+      pergunta: 'Publica a versão nova hoje?',
+      do_que_se_trata: 'A versão está pronta e testada.',
+      opcoes: [{ rotulo: 'Sim', o_que_acontece: 'Sai hoje.', recomendada: true }, { rotulo: 'Depois', o_que_acontece: 'Fica para amanhã.' }],
+    },
+  ],
+  decisoes_encerradas: [QUESTION],
+  fase: 'Revisão',
+})
+
+const reviewer = (on: On, text: string) => {
+  const asked: { model: string; system?: string; prompt: string }[] = []
+  on('session.messages', () => ({
+    value: [
+      { role: 'user', text: 'Pode comparar com o mês anterior.', toolUses: [] },
+      { role: 'assistant', text: 'Feito. Publico hoje?', toolUses: [] },
+    ],
+  }))
+  on('model.complete', (_, e) => {
+    asked.push({ model: e.model, system: e.system, prompt: e.prompt })
+
+    return {
+      value: {
+        isAnswered: true,
+        text,
+        usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+      },
+    }
+  })
+
+  return asked
+}
+
+test('Atualizar relê a conversa por fora e acerta o painel sem escrever no chat', async ($, on) => {
+  const { sent, drafts, stored } = world(on)
+  const asked = reviewer(on, `Aqui está:\n${RELIDA}`)
+  await $.session.start(SESSION)
+  await $.tool.call({ tool: TOOL, decisoes_abertas: [DECISION] })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const refresh = await ui.find({ type: 'Button', text: '↻ Atualizar' })
+  await ui.press({ key: refresh?.key ?? '' })
+
+  expect(asked).toHaveLength(1)
+  expect(asked[0]?.prompt).toContain(QUESTION)
+  expect(asked[0]?.prompt).toContain('Publico hoje?')
+  expect(await ui.find({ type: 'Text', text: 'Publica a versão nova hoje?' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: QUESTION })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: 'Atualizado às' })).toBeDefined()
+  expect((stored.get('quadro:s1') as { board: { phase?: string } }).board.phase).toBe('Revisão')
+  expect(sent).toEqual([])
+  expect(drafts).toEqual([])
+  await ui.unmount()
+})
+
+test('uma resposta fora do formato não mexe no painel e diz que falhou', async ($, on) => {
+  world(on)
+  reviewer(on, 'Não sei.')
+  await $.session.start(SESSION)
+  await $.tool.call({ tool: TOOL, decisoes_abertas: [DECISION] })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const refresh = await ui.find({ type: 'Button', text: '↻ Atualizar' })
+  await ui.press({ key: refresh?.key ?? '' })
+
+  expect(await ui.find({ type: 'Text', text: QUESTION })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Não consegui atualizar' })).toBeDefined()
+  await ui.unmount()
+})

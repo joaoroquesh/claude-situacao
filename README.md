@@ -11,6 +11,8 @@ Mod do Claude Code que abre um painel lateral para você não se perder numa con
 
 Cada bloco abre e fecha no clique do título, e o que você deixar fechado vale para as próximas conversas. O painel abre sozinho no início de cada conversa e o comando `/situar` o reabre.
 
+O botão **↻ Atualizar**, no topo do painel (atalho `a`), relê a conversa e acerta o painel sem escrever nada no chat. Serve para quando o agente esqueceu de anotar algo ou para limpar uma pergunta que já não espera por você.
+
 Os textos do painel e as instruções ao agente estão em português.
 
 ## Instalar
@@ -38,13 +40,16 @@ Para atualizar depois: `claude plugin update situacao`. Para tirar: `claude plug
 - **Observado, sem custo:** arquivos escritos (Write, Edit, NotebookEdit), o plano da lista de tarefas, as perguntas do cartão de opções e da caixa de fim de resposta, e se a conversa está trabalhando ou parada.
 - **Anotado pelo agente:** o mod dá ao Claude a ferramenta `mcp__situacao__anotar` e uma instrução curta no prompt. Com ela o agente registra decisões abertas com contexto e opções, passos que são seus, decisões tomadas, termos, arquivos finais e superados, e a fase.
 
-O que o agente não anotar não aparece. Uma pergunta feita sem anotação entra no painel marcada como "Sem contexto anotado".
+- **Relido no Atualizar:** um modelo à parte (Sonnet) recebe o painel atual e as mensagens mais recentes da conversa (até 200 mensagens ou cerca de 120 mil caracteres) e devolve o que faltou: decisões abertas e tomadas, passos seus, termos, arquivos finais, a fase e as perguntas que já se encerraram. A conversa não fica sabendo e o chat não muda. Cada clique é uma chamada ao modelo, que entra no seu uso do Claude como qualquer outra.
+
+Sem o Atualizar, o que o agente não anotar não aparece. Uma pergunta feita sem anotação entra no painel marcada como "Sem contexto anotado".
 
 Quando cada pergunta sai do painel:
 
 - a do cartão de opções, quando é respondida (e só se responde no próprio cartão);
 - a da caixa de fim de resposta, na sua próxima mensagem;
-- a anotada pelo agente, quando você clica numa opção, quando ele registra a decisão ou quando você aperta "Dispensar".
+- a anotada pelo agente, quando você clica numa opção, quando ele registra a decisão ou quando você aperta "Dispensar";
+- qualquer uma, quando o Atualizar conclui que ela já não espera por você.
 
 O quadro de cada conversa fica guardado no seu computador e volta quando ela é reaberta. São mantidas as 30 conversas mais recentes. Nada sai da sua máquina além do que o próprio Claude Code já envia ao modelo.
 

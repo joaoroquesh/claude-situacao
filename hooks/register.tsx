@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ToolSpec } from 'claude-code'
 
-import type { Board, Decision, SectionId, View } from '../types'
+import type { Board, Decision, Refresh, SectionId, View } from '../types'
 import {
   EMPTY,
   TOOL,
@@ -11,14 +11,20 @@ import {
   noteSummary,
   replyStart,
   withAnswers,
+  withClosed,
   withMessage,
   withNote,
   withToolUses,
   withoutDecision,
 } from './board'
+import type { Note } from './board'
 import { NAME, drawPane } from './draw'
+import { MESSAGES_READ, SYSTEM, promptOf, reviewOf } from './refresh'
 
 const PANE = 'situacao'
+// Quem relê a conversa no Atualizar: o painel guia decisões, então vale um
+// modelo que julga bem o que ainda está aberto.
+const REVIEWER = 'sonnet'
 const TITLE = NAME
 const SHAPE = 'board-1'
 const SAVED = 'conversas'
@@ -36,6 +42,9 @@ const FIRST_VIEW: View = {
 const board = atom({ plugin: 'situacao', key: 'board' } as const, EMPTY, { shape: SHAPE })
 const view = atom({ plugin: 'situacao', key: 'view' } as const, FIRST_VIEW, {
   shape: 'view-3',
+})
+const refresh = atom({ plugin: 'situacao', key: 'refresh' } as const, { status: 'parado' } as Refresh, {
+  shape: 'refresh-1',
 })
 
 const TEXT = { type: 'string' } as const
@@ -230,12 +239,61 @@ const reply = async ($: EngineInterface, open: Decision) => {
   if (filled?.isFilled !== true) $.ui.toast('Clique no campo de texto e responda por lá.')
 }
 
+// Relê a conversa com um modelo à parte e acerta o painel. Nada entra no chat.
+const reread = async ($: EngineInterface) => {
+  if ((await read($, refresh)).status === 'lendo') return
+
+  await update($, refresh, (was): Refresh => ({ ...was, status: 'lendo', reason: undefined }))
+  const id = await $.session.id()
+  const failed = (reason: string) =>
+    update($, refresh, (was): Refresh => ({ ...was, status: 'falhou', reason }))
+
+  try {
+    const messages = await $.session.messages({ last: MESSAGES_READ })
+    if (!Array.isArray(messages)) return await failed(messages.deny)
+    if (messages.length === 0) return await failed('a conversa ainda não tem mensagens')
+
+    const reply = await $.model.complete({
+      model: REVIEWER,
+      system: SYSTEM,
+      prompt: promptOf(await read($, board), messages),
+      maxTokens: 4000,
+    })
+    if (!reply.isAnswered) return await failed(reply.reason)
+    // /clear ou /resume trocaram de conversa enquanto o modelo lia.
+    if ((await $.session.id()) !== id) return await failed('a conversa mudou durante a leitura')
+
+    const review = reviewOf(reply.text)
+    if (review === undefined) return await failed('a resposta não veio no formato esperado')
+
+    const [at, cwd] = await Promise.all([$.clock.now(), $.session.cwd()])
+    await update($, board, now => withClosed(withNote(now, located(review.note, cwd), at), review.closed))
+    await save($)
+    await update($, refresh, (): Refresh => ({ status: 'parado', at }))
+  } catch (error) {
+    await failed(error instanceof Error ? error.message : String(error))
+  }
+}
+
 const absolute = (path: string, cwd: string) => (path.startsWith('/') ? path : `${cwd}/${path}`)
 
 // O comando que abre um arquivo no programa padrão de cada sistema.
 const OPENERS: Record<string, readonly string[]> = {
   Darwin: ['open'],
   Windows_NT: ['cmd', '/c', 'start', ''],
+}
+
+// Os caminhos relativos de uma anotação, a partir da pasta da conversa.
+const located = (note: Note, cwd: string): Note => {
+  const fileOf = (file?: string) => (file === undefined ? undefined : absolute(file, cwd))
+
+  return {
+    ...note,
+    open: note.open.map(item => ({ ...item, file: fileOf(item.file) })),
+    steps: note.steps.map(item => ({ ...item, file: fileOf(item.file) })),
+    finals: note.finals?.map(path => absolute(path, cwd)),
+    superseded: note.superseded.map(path => absolute(path, cwd)),
+  }
 }
 
 const openFile = async ($: EngineInterface, path: string) => {
@@ -254,6 +312,10 @@ export const register: Register = on => {
     void $.ui.open({ id: PANE, title: TITLE })
     await restore($)
     await restoreClosed($)
+    // Uma recarga do mod no meio da leitura deixaria o botão preso em "lendo".
+    if ((await read($, refresh)).status === 'lendo') {
+      await update($, refresh, (was): Refresh => ({ ...was, status: 'parado' }))
+    }
 
     return next(e)
   })
@@ -289,25 +351,7 @@ export const register: Register = on => {
     const cwd = await $.session.cwd()
     const note = noteOf(e)
     const at = await $.clock.now()
-    await update($, board, now =>
-      withNote(
-        now,
-        {
-          ...note,
-          open: note.open.map(item => ({
-            ...item,
-            file: item.file === undefined ? undefined : absolute(item.file, cwd),
-          })),
-          steps: note.steps.map(item => ({
-            ...item,
-            file: item.file === undefined ? undefined : absolute(item.file, cwd),
-          })),
-          finals: note.finals?.map(path => absolute(path, cwd)),
-          superseded: note.superseded.map(path => absolute(path, cwd)),
-        },
-        at,
-      ),
-    )
+    await update($, board, now => withNote(now, located(note, cwd), at))
     await save($)
 
     return { result: noteSummary(note) }
@@ -355,9 +399,10 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const [now, seen, at, cwd] = await Promise.all([
+    const [now, seen, reading, at, cwd] = await Promise.all([
       read($, board),
       read($, view),
+      read($, refresh),
       $.clock.now(),
       $.session.cwd(),
     ])
@@ -366,6 +411,7 @@ export const register: Register = on => {
       ui: $.ui.resolve(e),
       board: now,
       view: seen,
+      refresh: reading,
       now: at,
       cwd,
       isWidget: e.props.placement === 'widget',
@@ -384,6 +430,7 @@ export const register: Register = on => {
       onPickTerm: term =>
         update($, view, was => ({ ...was, term: was.term === term ? undefined : term })),
       onToggleSection: id => toggleSection($, id),
+      onRefresh: () => reread($),
     })
   })
 }

@@ -57,6 +57,14 @@ export type View = {
   closed: SectionId[]
 }
 
+/** Onde está o Atualizar: a releitura da conversa que acerta o painel. */
+export type Refresh = {
+  status: 'parado' | 'lendo' | 'falhou'
+  // Quando terminou a última releitura que deu certo.
+  at?: number
+  reason?: string
+}
+
 declare module 'claude-code' {
   // O que o modelo manda à ferramenta de anotação. Chega sem garantia de
   // formato: `noteOf` confere campo a campo.
@@ -76,6 +84,7 @@ declare module 'claude-code' {
     situacao: {
       board: Shaped<Board>
       view: Shaped<View>
+      refresh: Shaped<Refresh>
     }
   }
 }

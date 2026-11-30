@@ -1,6 +1,6 @@
 import type { Color, ElementTable, RenderElement } from 'claude-code'
 
-import type { Board, Decision, FileEntry, SectionId, Step, View } from '../types'
+import type { Board, Decision, FileEntry, Refresh, SectionId, Step, View } from '../types'
 import {
   isReadable,
   kindOf,
@@ -15,6 +15,7 @@ export type Scene = {
   ui: ElementTable
   board: Board
   view: View
+  refresh: Refresh
   now: number
   cwd: string
   isWidget: boolean
@@ -27,6 +28,8 @@ export type Scene = {
   onToggleSettled: () => Promise<unknown>
   onPickTerm: (term: string) => Promise<unknown>
   onToggleSection: (id: SectionId) => Promise<unknown>
+  // Relê a conversa por fora e acerta o painel, sem escrever no chat.
+  onRefresh: () => Promise<unknown>
 }
 
 // A aba do app diz só "Plugin": o nome e a marca do painel vão no topo dele.
@@ -450,6 +453,32 @@ const settledOf = (scene: Scene) => {
 }
 
 /** O painel inteiro, ou a miniatura quando o app o mostra reduzido. */
+const refreshText = ({ refresh, now }: Scene) => {
+  if (refresh.status === 'lendo') return 'Lendo a conversa…'
+  if (refresh.status === 'falhou') return `Não consegui atualizar: ${refresh.reason ?? 'erro'}`
+
+  return refresh.at === undefined ? 'Relê a conversa e acerta o painel' : `Atualizado às ${whenText(refresh.at, now)}`
+}
+
+const refreshRow = (scene: Scene) => {
+  const { Box, Button, Text } = scene.ui
+
+  return (
+    <Box flexDirection="row" alignItems="center" columnGap={2}>
+      <Button
+        key="atualizar"
+        variant="secondary"
+        label={scene.refresh.status === 'lendo' ? 'Atualizando…' : '↻ Atualizar'}
+        hotkey="a"
+        onPress={scene.onRefresh}
+      />
+      <Text dimColor color={scene.refresh.status === 'falhou' ? 'error' : undefined} wrap="truncate-end">
+        {refreshText(scene)}
+      </Text>
+    </Box>
+  )
+}
+
 export const drawPane = (scene: Scene): RenderElement => {
   const { Box, Text } = scene.ui
   const { board } = scene
@@ -471,6 +500,7 @@ export const drawPane = (scene: Scene): RenderElement => {
         <Text size="title" weight="bold">
           {NAME}
         </Text>
+        {refreshRow(scene)}
         {board.decisions.length > 0 && (
           <Text color="warning" weight="bold">{`● ${pendingText(board)}`}</Text>
         )}
