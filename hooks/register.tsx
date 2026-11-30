@@ -25,9 +25,10 @@ import { NAME, drawPane } from './draw'
 import { MESSAGES_READ, SYSTEM, promptOf, reviewOf } from './refresh'
 
 const PANE = 'situacao'
-// Quem relê a conversa no Atualizar: o painel guia decisões, então vale um
-// modelo que julga bem o que ainda está aberto.
-const REVIEWER = 'sonnet'
+// Quem relê a conversa no Atualizar: Haiku, por decisão de João (30/11/2026),
+// para o botão não gastar à toa. Se o painel passar a errar o que está aberto,
+// este é o primeiro lugar a rever.
+const REVIEWER = 'haiku'
 const TITLE = NAME
 const SHAPE = 'board-1'
 const SAVED = 'conversas'

@@ -55,7 +55,7 @@ Para atualizar depois: `claude plugin update situacao`. Para tirar: `claude plug
 - **Observado, sem custo:** arquivos escritos (Write, Edit, NotebookEdit), o plano da lista de tarefas, as perguntas do cartão de opções e da caixa de fim de resposta, e se a conversa está trabalhando ou parada.
 - **Anotado pelo agente:** o mod dá ao Claude a ferramenta `mcp__situacao__anotar` e uma instrução curta no prompt. Com ela o agente registra decisões abertas com contexto e opções, passos que são seus, decisões tomadas, termos, arquivos finais e superados, e a fase.
 
-- **Relido no Atualizar:** um modelo à parte (Sonnet) recebe o painel atual e as mensagens mais recentes da conversa (até 200 mensagens ou cerca de 120 mil caracteres) e devolve o que faltou: decisões abertas e tomadas, passos seus, termos, arquivos finais, a fase e as perguntas que já se encerraram. A conversa não fica sabendo e o chat não muda. Cada clique é uma chamada ao modelo, que entra no seu uso do Claude como qualquer outra.
+- **Relido no Atualizar:** um modelo à parte (Haiku, o mais barato) recebe o painel atual e as mensagens mais recentes da conversa (até 200 mensagens ou cerca de 120 mil caracteres) e devolve o que faltou: decisões abertas e tomadas, passos seus, termos, arquivos finais, a fase e as perguntas que já se encerraram. A conversa não fica sabendo e o chat não muda. Cada clique é uma chamada ao modelo, que entra no seu uso do Claude como qualquer outra.
 
 Sem o Atualizar, o que o agente não anotar não aparece. Uma pergunta feita sem anotação entra no painel marcada como "Sem contexto anotado".
 
