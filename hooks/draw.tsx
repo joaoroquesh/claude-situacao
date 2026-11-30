@@ -1,6 +1,6 @@
 import type { Color, ElementTable, RenderElement } from 'claude-code'
 
-import type { Board, Decision, FileEntry, Refresh, SectionId, Step, View } from '../types'
+import type { Board, Decision, Field, FileEntry, Refresh, SectionId, Step, View } from '../types'
 import {
   isReadable,
   kindOf,
@@ -19,11 +19,21 @@ export type Scene = {
   now: number
   cwd: string
   isWidget: boolean
+  // O painel tem o foco do teclado: as teclas valem sem clicar.
+  isFocused: boolean
+  // A superfície desenha campo de texto no painel (o app de celular ainda não).
+  canType: boolean
+  draftOf: (id: string) => string
   onOpenFile: (path: string) => Promise<unknown>
   onResolve: (id: string) => Promise<unknown>
   // Um clique numa opção manda a resposta ao chat; "responder" só a começa.
   onAnswer: (open: Decision, label: string) => Promise<unknown>
   onReply: (open: Decision) => Promise<unknown>
+  onSelect: (id: string) => Promise<unknown>
+  onEdit: (id: string, field?: Field) => Promise<unknown>
+  onDraft: (id: string, text: string) => void
+  onSubmitText: (open: Decision, field: Field, text: string) => Promise<unknown>
+  onDone: (open: Decision) => Promise<unknown>
   onToggleFiles: () => Promise<unknown>
   onToggleSettled: () => Promise<unknown>
   onPickTerm: (term: string) => Promise<unknown>
@@ -116,7 +126,7 @@ const field = ({ ui }: Scene, label: string, text: string, maxLines: number) => 
   )
 }
 
-const choiceRow = (scene: Scene, open: Decision, index: number) => {
+const choiceRow = (scene: Scene, open: Decision, index: number, hasKeys: boolean) => {
   const { Box, Button, Text } = scene.ui
   const choice = open.choices?.[index]
   if (choice === undefined) return undefined
@@ -132,6 +142,7 @@ const choiceRow = (scene: Scene, open: Decision, index: number) => {
             key={`escolha-${open.id}-${index}`}
             variant={choice.isRecommended === true ? 'primary' : 'secondary'}
             label={choice.label}
+            {...(hasKeys && index < 9 ? { hotkey: String(index + 1) } : {})}
             onPress={() => scene.onAnswer(open, choice.label)}
           />
         ) : (
@@ -148,14 +159,120 @@ const choiceRow = (scene: Scene, open: Decision, index: number) => {
   )
 }
 
-const decisionCard = (scene: Scene, open: Decision) => {
-  const { Box, Button, Text } = scene.ui
-  const { file } = open
-  const origin = SOURCES[open.source]
-  const choices = open.choices ?? []
+// O que espera pela pessoa, na ordem do painel: decisões, depois os passos dela.
+const pendingOf = (board: Board) => [
+  ...board.decisions.filter(open => open.isStep !== true),
+  ...board.decisions.filter(open => open.isStep === true),
+]
+
+const selectedOf = ({ board, view }: Scene) => {
+  const pending = pendingOf(board)
+
+  return pending.find(open => open.id === view.selected) ?? pending[0]
+}
+
+const textField = (scene: Scene, open: Decision, field: Field) => {
+  if (!('Input' in scene.ui)) return undefined
+  const { Box, Button, Input } = scene.ui
+  const isReason = field === 'motivo'
 
   return (
     <Box flexDirection="column" gap={1}>
+      <Input
+        key={`campo-${open.id}-${field}`}
+        label={isReason ? 'Motivo (opcional) › ' : 'Resposta › '}
+        placeholder={isReason ? 'Enter recusa o passo' : 'Enter manda ao chat. Não cole senhas nem chaves.'}
+        submitLabel={isReason ? 'recusar' : 'enviar'}
+        value={scene.draftOf(open.id)}
+        autoFocus
+        onInput={text => scene.onDraft(open.id, text)}
+        onSubmit={text => scene.onSubmitText(open, field, text)}
+      />
+      <Button key={`cancelar-${open.id}`} plain dimColor label="Cancelar" onPress={() => scene.onEdit(open.id)} />
+    </Box>
+  )
+}
+
+// Responder escrevendo: no campo do painel, ou no campo de texto do chat onde
+// o painel não desenha um.
+const replyButton = (scene: Scene, open: Decision, label: string) => {
+  const { Button } = scene.ui
+
+  return (
+    <Button
+      key={`responder-${open.id}`}
+      plain
+      hotkey="r"
+      label={label}
+      onPress={() => (scene.canType ? scene.onEdit(open.id, 'resposta') : scene.onReply(open))}
+    />
+  )
+}
+
+const actionsOf = (scene: Scene, open: Decision) => {
+  const { Box, Button, Text } = scene.ui
+  const { file } = open
+  const opener = file !== undefined && (
+    <Button
+      key={`ver-${open.id}`}
+      plain
+      hotkey="o"
+      label={`Abrir ${nameOf(file, scene.cwd)}`}
+      onPress={() => scene.onOpenFile(file)}
+    />
+  )
+  const dismiss = (
+    <Button key={`resolver-${open.id}`} plain hotkey="x" label="Dispensar" onPress={() => scene.onResolve(open.id)} />
+  )
+
+  if (open.isStep === true) {
+    return (
+      <Box flexDirection="row" flexWrap="wrap" columnGap={3}>
+        <Button key={`feito-${open.id}`} plain hotkey="d" label="Feito" onPress={() => scene.onDone(open)} />
+        {replyButton(scene, open, 'Responder…')}
+        <Button
+          key={`recusar-${open.id}`}
+          plain
+          hotkey="x"
+          label={scene.canType ? 'Recusar…' : 'Recusar'}
+          onPress={() =>
+            scene.canType ? scene.onEdit(open.id, 'motivo') : scene.onSubmitText(open, 'motivo', '')
+          }
+        />
+        {opener}
+      </Box>
+    )
+  }
+
+  if (open.source === 'opcoes') {
+    return (
+      <Box flexDirection="column" gap={1}>
+        <Text dimColor>Responda no cartão que está na conversa.</Text>
+        <Box flexDirection="row" flexWrap="wrap" columnGap={3}>
+          {dismiss}
+          {opener}
+        </Box>
+      </Box>
+    )
+  }
+
+  return (
+    <Box flexDirection="row" flexWrap="wrap" columnGap={3}>
+      {replyButton(scene, open, (open.choices ?? []).length > 0 ? 'Outra resposta…' : 'Responder…')}
+      {dismiss}
+      {opener}
+    </Box>
+  )
+}
+
+const decisionCard = (scene: Scene, open: Decision) => {
+  const { Box, Text } = scene.ui
+  const origin = SOURCES[open.source]
+  const choices = open.choices ?? []
+  const editing = scene.view.editing?.id === open.id ? scene.view.editing.field : undefined
+
+  return (
+    <Box key={`cartao-${open.id}`} flexDirection="column" gap={1}>
       <Box flexDirection="column">
         <Text weight="bold">{open.question}</Text>
         {open.about !== undefined && <Text maxLines={6}>{open.about}</Text>}
@@ -165,37 +282,33 @@ const decisionCard = (scene: Scene, open: Decision) => {
       </Box>
       {choices.length > 0 && (
         <Box flexDirection="column" gap={1}>
-          {choices.map((_, index) => choiceRow(scene, open, index))}
+          {choices.map((_, index) => choiceRow(scene, open, index, editing === undefined))}
         </Box>
       )}
       {open.recommendation !== undefined &&
         field(scene, 'Por que recomendo', open.recommendation, 4)}
-      {open.source === 'opcoes' && <Text dimColor>Responda no cartão que está na conversa.</Text>}
-      <Box flexDirection="row" gap={1}>
-        {file !== undefined && (
-          <Button
-            key={`ver-${open.id}`}
-            label={`Abrir ${nameOf(file, scene.cwd)}`}
-            onPress={() => scene.onOpenFile(file)}
-          />
-        )}
-        {open.source !== 'opcoes' && (
-          <Button key={`responder-${open.id}`} label="Responder no chat" onPress={() => scene.onReply(open)} />
-        )}
-        <Button
-          key={`resolver-${open.id}`}
-          plain
-          dimColor
-          label={open.isStep === true ? 'Feito' : 'Dispensar'}
-          onPress={() => scene.onResolve(open.id)}
-        />
-      </Box>
+      {editing === undefined ? actionsOf(scene, open) : textField(scene, open, editing)}
     </Box>
   )
 }
 
+// Os outros ficam numa linha: um clique abre o item e passa as teclas para ele.
+const pendingRow = (scene: Scene, open: Decision) => {
+  const { Button } = scene.ui
+
+  return (
+    <Button
+      key={`abrir-${open.id}`}
+      plain
+      dimColor
+      label={`▸ ${open.question}`}
+      onPress={() => scene.onSelect(open.id)}
+    />
+  )
+}
+
 /** Decisões e passos ficam em blocos próprios: pedem coisas diferentes da pessoa. */
-const group = (scene: Scene, title: string, tone: Color, items: Decision[]) => {
+const group = (scene: Scene, title: string, tone: Color, items: Decision[], selected?: Decision) => {
   const { Box, Text } = scene.ui
   if (items.length === 0) return undefined
 
@@ -207,7 +320,7 @@ const group = (scene: Scene, title: string, tone: Color, items: Decision[]) => {
         </Text>
         <Text color={tone}>{String(items.length)}</Text>
       </Box>
-      {items.map(open => decisionCard(scene, open))}
+      {items.map(open => (open === selected ? decisionCard(scene, open) : pendingRow(scene, open)))}
     </Box>
   )
 }
@@ -215,6 +328,7 @@ const group = (scene: Scene, title: string, tone: Color, items: Decision[]) => {
 const decisionsOf = (scene: Scene) => {
   const { Box, Text } = scene.ui
   const { decisions } = scene.board
+  const selected = selectedOf(scene)
 
   return section(scene, {
     id: 'decisoes',
@@ -226,8 +340,11 @@ const decisionsOf = (scene: Scene) => {
         <Text dimColor>Nada espera por você agora.</Text>
       ) : (
         <Box flexDirection="column" gap={1}>
-          {group(scene, 'Decisões', 'warning', decisions.filter(open => open.isStep !== true))}
-          {group(scene, 'Seus passos', 'suggestion', decisions.filter(open => open.isStep === true))}
+          {group(scene, 'Decisões', 'warning', decisions.filter(open => open.isStep !== true), selected)}
+          {group(scene, 'Seus passos', 'suggestion', decisions.filter(open => open.isStep === true), selected)}
+          <Text dimColor size="caption">
+            {scene.isFocused ? 'Esc volta ao campo de texto' : 'Clique, ou ctrl+x tab para usar as teclas'}
+          </Text>
         </Box>
       ),
   })
@@ -496,7 +613,7 @@ export const drawPane = (scene: Scene): RenderElement => {
 
   return (
     <Box flexDirection="column" gap={1}>
-      <Box flexDirection="column">
+      <Box flexDirection="column" gap={1} marginBottom={1}>
         <Text size="title" weight="bold">
           {NAME}
         </Text>

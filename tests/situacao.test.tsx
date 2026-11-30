@@ -38,7 +38,18 @@ const world = (on: On, stored = new Map<string, unknown>(), sysname = 'Darwin') 
   const drafts: string[] = []
   on('command.register', () => ({ value: { command: 'situar' } }))
   on('tool.register', () => ({ value: { tool: TOOL } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+  const panes: string[] = []
+  on('ui.open', (_, e) => {
+    panes.push(e.id)
+
+    return { value: { isPlaced: true } }
+  })
+  const lines: (string | undefined)[] = []
+  on('ui.status', (_, e) => {
+    lines.push(e.text)
+
+    return { value: undefined }
+  })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: 's1' }))
   on('session.cwd', () => ({ value: '/projeto' }))
@@ -81,7 +92,7 @@ const world = (on: On, stored = new Map<string, unknown>(), sysname = 'Darwin') 
     return { isFilled: true, text: e.text, cursor: e.text.length }
   })
 
-  return { clock, stored, opened, sent, drafts }
+  return { clock, stored, opened, sent, drafts, panes, lines }
 }
 
 type ToolUse = { name: string; input: unknown }
@@ -287,10 +298,11 @@ test('a pergunta do fim da resposta sai quando a pessoa fala; a anotada fica', a
   await runStep($)
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: 'Sigo com a etapa 2?' })).toBeDefined()
+  // A anotada está aberta; a do fecho fica numa linha que se abre no clique.
+  expect(await ui.find({ type: 'Button', text: '▸ Sigo com a etapa 2?' })).toBeDefined()
 
   await $.prompt.submit({ text: 'Sim.', wait: false, origin: { kind: 'composer' } })
-  expect(await ui.find({ type: 'Text', text: 'Sigo com a etapa 2?' })).toBeUndefined()
+  expect(await ui.find({ type: 'Button', text: '▸ Sigo com a etapa 2?' })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: QUESTION })).toBeDefined()
   await ui.unmount()
 })
@@ -390,10 +402,9 @@ test('a miniatura mostra o que espera e onde o plano está', async ($, on) => {
   await ui.unmount()
 })
 
-test('/situar abre o painel e resume em uma linha', async ($, on) => {
-  world(on)
+test('/situar abre o painel sem escrever na conversa', async ($, on) => {
+  const { panes } = world(on)
   await $.session.start(SESSION)
-  await $.tool.call({ tool: TOOL, arquivos_finais: ['painel.html'], fase: 'Montagem' })
 
   const ran = await $.command.run({
     command: 'situar',
@@ -401,7 +412,21 @@ test('/situar abre o painel e resume em uma linha', async ($, on) => {
     origin: { kind: 'composer' },
     presentation: { isFullscreen: true, columns: 120 },
   })
-  expect(ran.text).toBe('Nada espera por você · fase: Montagem · arquivo final: painel.html.')
+  expect(ran.text).toBeUndefined()
+  expect(panes.at(-1)).toBe('situacao')
+})
+
+test('a linha abaixo do campo de texto conta o que espera pela pessoa', async ($, on) => {
+  const { lines } = world(on)
+  await $.session.start(SESSION)
+  await $.tool.call({ tool: TOOL, decisoes_abertas: [DECISION] })
+  expect(lines.at(-1)).toBe('● 1 decisão espera por você · /situar')
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const dismiss = await ui.find({ type: 'Button', text: 'Dispensar' })
+  await ui.press({ key: dismiss?.key ?? '' })
+  expect(lines.at(-1)).toBeUndefined()
+  await ui.unmount()
 })
 
 test('a instrução entra no prompt só de quem recebe a ferramenta', async ($, on) => {
@@ -460,13 +485,33 @@ test('clicar numa opção manda a resposta ao chat e tira a decisão do painel',
   await ui.unmount()
 })
 
-test('responder no chat começa a resposta no campo de texto', async ($, on) => {
+test('Outra resposta abre um campo no painel e Enter manda ao chat', async ($, on) => {
   const { drafts, sent } = world(on)
   await $.session.start(SESSION)
   await $.tool.call({ tool: TOOL, decisoes_abertas: [DECISION] })
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const reply = await ui.find({ type: 'Button', text: 'Responder no chat' })
+  const other = await ui.find({ type: 'Button', text: 'Outra resposta…' })
+  expect(other?.props.hotkey).toBe('r')
+  await ui.press({ key: other?.key ?? '' })
+
+  const field = await ui.find({ type: 'Input' })
+  expect(field).toBeDefined()
+  await ui.input({ key: field?.key ?? '', text: 'Os dois, lado a lado', kind: 'submit' })
+
+  expect(sent).toEqual([`Sobre "${QUESTION}": Os dois, lado a lado`])
+  expect(drafts).toEqual([])
+  expect(await ui.find({ type: 'Text', text: QUESTION })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('onde o painel não desenha campo, responder começa a resposta no chat', async ($, on) => {
+  const { drafts, sent } = world(on)
+  await $.session.start(SESSION)
+  await $.tool.call({ tool: TOOL, decisoes_abertas: [DECISION] })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'mobile' })
+  const reply = await ui.find({ type: 'Button', text: 'Outra resposta…' })
   await ui.press({ key: reply?.key ?? '' })
 
   expect(drafts).toEqual([`Sobre "${QUESTION}": `])
@@ -541,9 +586,46 @@ test('um passo que é da pessoa aparece como Seu passo e sai com Feito', async (
   expect(await ui.find({ type: 'Text', text: 'Carrega a versão nova.' })).toBeDefined()
 
   const done = await ui.find({ type: 'Button', text: 'Feito' })
+  expect(done?.props.hotkey).toBe('d')
   await ui.press({ key: done?.key ?? '' })
   expect(await ui.find({ type: 'Text', text: 'SEUS PASSOS' })).toBeUndefined()
-  expect(sent).toEqual([])
+  expect(sent).toEqual(['Feito: Digite /reload-plugins e veja o painel.'])
+  await ui.unmount()
+})
+
+test('recusar um passo pede o motivo e avisa o agente', async ($, on) => {
+  const { sent } = world(on)
+  await $.session.start(SESSION)
+  await $.tool.call({ tool: TOOL, passos_seus: [{ o_que_fazer: 'Coloque a chave no .env.' }] })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const refuse = await ui.find({ type: 'Button', text: 'Recusar…' })
+  expect(refuse?.props.hotkey).toBe('x')
+  await ui.press({ key: refuse?.key ?? '' })
+  const field = await ui.find({ type: 'Input' })
+  await ui.input({ key: field?.key ?? '', text: 'Não vou pagar a API', kind: 'submit' })
+
+  expect(sent).toEqual(['Não vou fazer: Coloque a chave no .env.. Motivo: Não vou pagar a API'])
+  await ui.unmount()
+})
+
+test('só o item aberto tem teclas; clicar em outro passa as teclas para ele', async ($, on) => {
+  world(on)
+  await $.session.start(SESSION)
+  await $.tool.call({
+    tool: TOOL,
+    decisoes_abertas: [DECISION],
+    passos_seus: [{ o_que_fazer: 'Recarregue o app.' }],
+  })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', text: 'Mês anterior' })).toMatchObject({ props: { hotkey: '1' } })
+  expect(await ui.find({ type: 'Button', text: 'Feito' })).toBeUndefined()
+
+  const step = await ui.find({ type: 'Button', text: '▸ Recarregue o app.' })
+  await ui.press({ key: step?.key ?? '' })
+  expect(await ui.find({ type: 'Button', text: 'Feito' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', text: 'Mês anterior' })).toBeUndefined()
   await ui.unmount()
 })
 

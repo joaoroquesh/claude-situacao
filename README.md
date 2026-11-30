@@ -2,14 +2,29 @@
 
 Mod do Claude Code que abre um painel lateral para você não se perder numa conversa longa. Ele mostra, sempre à mão:
 
-- **Precisa de você:** as decisões que esperam por você, cada uma com uma frase de contexto, as opções de resposta e a recomendada. Clicar numa opção responde no chat. Os passos que são seus (abrir e avaliar algo, recarregar, testar) ficam num bloco separado.
+- **Precisa de você:** as decisões que esperam por você, cada uma com uma frase de contexto, as opções de resposta e a recomendada. Os passos que são seus (abrir e avaliar algo, recarregar, testar) ficam num bloco separado. Um item fica aberto por vez, com as teclas; os outros ficam numa linha e abrem no clique.
 - **Agora:** se a conversa está trabalhando ou parada, desde quando e qual foi o último passo.
 - **Plano:** os passos da lista de tarefas, com o atual marcado.
 - **Arquivos:** o que é para você ler (md, html, pdf, docx, pptx, xlsx e o arquivo final) em destaque, com botão de abrir. Os de apoio e os superados ficam fechados numa linha.
 - **Termos:** cada nome, sigla ou código que a conversa criou vira uma pílula. Clicar mostra o significado.
 - **Já decidido:** o que ficou combinado, do mais recente ao mais antigo.
 
-Cada bloco abre e fecha no clique do título, e o que você deixar fechado vale para as próximas conversas. O painel abre sozinho no início de cada conversa e o comando `/situar` o reabre.
+Cada bloco abre e fecha no clique do título, e o que você deixar fechado vale para as próximas conversas. Enquanto algo espera por você, a linha abaixo do campo de texto avisa, por exemplo "● 1 decisão espera por você · /situar". O painel abre sozinho no início de cada conversa, e o comando `/situar` o reabre sem escrever nada na conversa.
+
+### Responder pelo painel
+
+Clique nos botões ou use as teclas. Para as teclas valerem sem clicar, aperte ctrl+x tab; Esc volta ao campo de texto.
+
+| Tecla | Numa decisão | Num passo seu |
+| --- | --- | --- |
+| `1` a `9` | escolhe a opção e manda a resposta ao chat | |
+| `d` | | Feito: avisa o agente que o passo foi feito |
+| `r` | Outra resposta: abre um campo no painel; Enter manda ao chat | Responder: idem, para contar um resultado ou colar uma mensagem de erro |
+| `x` | Dispensar: tira do painel sem avisar ninguém | Recusar: pede um motivo (opcional) e avisa o agente que você não vai fazer |
+| `o` | abre o arquivo para avaliar | abre o arquivo |
+| `a` | Atualizar: relê a conversa e acerta o painel | |
+
+O que você manda pelo painel entra no chat como mensagem sua. Se o agente estiver trabalhando, a mensagem espera a vez. No app de celular o campo ainda não aparece; lá, responder começa a frase no campo de texto do chat. Não cole senhas ou chaves no campo: coloque-as onde devem ficar e use Feito.
 
 O botão **↻ Atualizar**, no topo do painel (atalho `a`), relê a conversa e acerta o painel sem escrever nada no chat. Serve para quando o agente esqueceu de anotar algo ou para limpar uma pergunta que já não espera por você.
 
@@ -48,7 +63,7 @@ Quando cada pergunta sai do painel:
 
 - a do cartão de opções, quando é respondida (e só se responde no próprio cartão);
 - a da caixa de fim de resposta, na sua próxima mensagem;
-- a anotada pelo agente, quando você clica numa opção, quando ele registra a decisão ou quando você aperta "Dispensar";
+- a anotada pelo agente, quando você responde pelo painel (opção, resposta escrita, Feito ou Recusar), quando ele registra a decisão ou quando você aperta "Dispensar";
 - qualquer uma, quando o Atualizar conclui que ela já não espera por você.
 
 O quadro de cada conversa fica guardado no seu computador e volta quando ela é reaberta. São mantidas as 30 conversas mais recentes. Nada sai da sua máquina além do que o próprio Claude Code já envia ao modelo.

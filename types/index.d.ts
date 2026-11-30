@@ -55,7 +55,13 @@ export type View = {
   term?: string
   // As seções que a pessoa deixou fechadas; vale para todas as conversas.
   closed: SectionId[]
+  // O que espera pela pessoa e está aberto, com as teclas; sem ele, o primeiro.
+  selected?: string
+  // O campo aberto no painel: a resposta escrita ali ou o motivo de recusar um passo.
+  editing?: { id: string; field: Field }
 }
+
+export type Field = 'resposta' | 'motivo'
 
 /** Onde está o Atualizar: a releitura da conversa que acerta o painel. */
 export type Refresh = {

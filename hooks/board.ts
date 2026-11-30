@@ -420,6 +420,22 @@ export const answerText = (question: string, label: string) =>
 /** O começo da resposta que a pessoa completa no campo de texto. */
 export const replyStart = (question: string) => `Sobre "${question}": `
 
+/** A resposta escrita no painel, que vai ao chat como fala da pessoa. */
+export const typedText = (question: string, text: string) => `${replyStart(question)}${text.trim()}`
+
+/** Um passo da pessoa dado por feito. */
+export const doneText = (question: string) => `Feito: ${question}`
+
+/** Um passo que a pessoa não vai fazer, com o motivo quando ela der. */
+export const refusedText = (question: string, reason: string) =>
+  reason.trim() === ''
+    ? `Não vou fazer: ${question}`
+    : `Não vou fazer: ${question}. Motivo: ${reason.trim()}`
+
+/** A linha abaixo do campo de texto; nada quando nada espera pela pessoa. */
+export const statusText = (board: Board) =>
+  board.decisions.length === 0 ? undefined : `● ${pendingText(board)} · /situar`
+
 /** Onde o plano está: o passo em curso, ou quantos já foram feitos. */
 export const planText = (steps: readonly Step[]) => {
   if (steps.length === 0) return undefined
@@ -444,7 +460,3 @@ export const progressText = (board: Board) => {
     .filter(part => part !== false && part !== undefined)
     .join(' · ')
 }
-
-/** O painel em uma frase, para a resposta do comando. */
-export const glance = (board: Board) =>
-  [pendingText(board), progressText(board)].filter(part => part !== '').join(' · ')

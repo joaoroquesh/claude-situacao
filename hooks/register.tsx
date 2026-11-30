@@ -1,12 +1,15 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ToolSpec } from 'claude-code'
 
-import type { Board, Decision, Refresh, SectionId, View } from '../types'
+import type { Board, Decision, Field, Refresh, SectionId, View } from '../types'
 import {
   EMPTY,
   TOOL,
   answerText,
-  glance,
+  doneText,
+  refusedText,
+  statusText,
+  typedText,
   noteOf,
   noteSummary,
   replyStart,
@@ -41,7 +44,7 @@ const FIRST_VIEW: View = {
 // anterior guardou, que sobrevive a uma recarga do mod.
 const board = atom({ plugin: 'situacao', key: 'board' } as const, EMPTY, { shape: SHAPE })
 const view = atom({ plugin: 'situacao', key: 'view' } as const, FIRST_VIEW, {
-  shape: 'view-3',
+  shape: 'view-4',
 })
 const refresh = atom({ plugin: 'situacao', key: 'refresh' } as const, { status: 'parado' } as Refresh, {
   shape: 'refresh-1',
@@ -177,10 +180,17 @@ const isSaved = (value: unknown): value is Saved =>
 
 const keyOf = (id: string) => `quadro:${id}`
 
+// Toda mudança do quadro passa por aqui: a linha abaixo do campo de texto
+// acompanha o que espera pela pessoa.
+const setBoard = async ($: EngineInterface, apply: (now: Board) => Board) => {
+  const next = await update($, board, apply)
+  $.ui.status(statusText(next))
+}
+
 // Sem mudança não há escrita: cada escrita redesenha o painel.
 const change = async ($: EngineInterface, apply: (now: Board) => Board) => {
   const now = await read($, board)
-  if (apply(now) !== now) await update($, board, apply)
+  if (apply(now) !== now) await setBoard($, apply)
 }
 
 const show = ($: EngineInterface) => $.ui.open({ id: PANE, title: TITLE, focus: true })
@@ -203,7 +213,7 @@ const restore = async ($: EngineInterface) => {
   if ((await read($, board)).since !== 0) return
 
   const saved = await $.store.get(keyOf(await $.session.id()))
-  if (isSaved(saved)) await update($, board, () => ({ ...EMPTY, ...saved.board, isBusy: false }))
+  if (isSaved(saved)) await setBoard($, () => ({ ...EMPTY, ...saved.board, isBusy: false }))
 }
 
 // Quais seções ficam fechadas é gosto da pessoa: vale para toda conversa.
@@ -225,14 +235,36 @@ const toggleSection = async ($: EngineInterface, id: SectionId) => {
   await $.store.set(CLOSED, (await read($, view)).closed)
 }
 
-const answer = async ($: EngineInterface, open: Decision, label: string) => {
-  await update($, board, now => withoutDecision(now, open.id))
+// O que a pessoa escreveu no painel e ainda não mandou, por item.
+const drafts = new Map<string, string>()
+
+// A resposta entra como fala da pessoa; com a conversa ocupada, espera a vez.
+const send = async ($: EngineInterface, open: Decision, text: string) => {
+  drafts.delete(open.id)
+  await update($, view, (was): View => ({ ...was, editing: undefined, selected: undefined }))
+  await setBoard($, now => withoutDecision(now, open.id))
   await save($)
-  // A resposta entra como fala da pessoa; com a conversa ocupada, espera a vez.
   await $.prompt
-    .submit({ text: answerText(open.question, label), asUser: true })
+    .submit({ text, asUser: true })
     .catch(() => $.ui.toast('Não consegui mandar a resposta. Escreva no chat.'))
 }
+
+const answer = ($: EngineInterface, open: Decision, label: string) =>
+  send($, open, answerText(open.question, label))
+
+const submitText = async ($: EngineInterface, open: Decision, field: Field, text: string) => {
+  if (field === 'motivo') return send($, open, refusedText(open.question, text))
+  if (text.trim() === '') return $.ui.toast('Escreva a resposta antes de mandar.')
+
+  return send($, open, typedText(open.question, text))
+}
+
+const edit = ($: EngineInterface, id: string, field?: Field) =>
+  update($, view, (was): View => ({
+    ...was,
+    selected: id,
+    editing: field === undefined ? undefined : { id, field },
+  }))
 
 const reply = async ($: EngineInterface, open: Decision) => {
   const filled = await $.prompt.fill({ text: replyStart(open.question) }).catch(() => undefined)
@@ -267,7 +299,7 @@ const reread = async ($: EngineInterface) => {
     if (review === undefined) return await failed('a resposta não veio no formato esperado')
 
     const [at, cwd] = await Promise.all([$.clock.now(), $.session.cwd()])
-    await update($, board, now => withClosed(withNote(now, located(review.note, cwd), at), review.closed))
+    await setBoard($, now => withClosed(withNote(now, located(review.note, cwd), at), review.closed))
     await save($)
     await update($, refresh, (): Refresh => ({ status: 'parado', at }))
   } catch (error) {
@@ -306,12 +338,14 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'situar',
-      description: 'Abre o painel Situação e diz o que espera por você',
+      description: 'Abre o painel Situação',
+      immediate: true,
     })
     await $.tool.register(SPEC)
     void $.ui.open({ id: PANE, title: TITLE })
     await restore($)
     await restoreClosed($)
+    $.ui.status(statusText(await read($, board)))
     // Uma recarga do mod no meio da leitura deixaria o botão preso em "lendo".
     if ((await read($, refresh)).status === 'lendo') {
       await update($, refresh, (was): Refresh => ({ ...was, status: 'parado' }))
@@ -326,10 +360,11 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // Só abre o painel: nada entra na conversa.
   on('command.run', { command: 'situar' }, async $ => {
     await show($)
 
-    return { text: `${glance(await read($, board))}.` }
+    return {}
   })
 
   on('prompt.compose', async ($, e, next) => {
@@ -351,7 +386,7 @@ export const register: Register = on => {
     const cwd = await $.session.cwd()
     const note = noteOf(e)
     const at = await $.clock.now()
-    await update($, board, now => withNote(now, located(note, cwd), at))
+    await setBoard($, now => withNote(now, located(note, cwd), at))
     await save($)
 
     return { result: noteSummary(note) }
@@ -366,7 +401,7 @@ export const register: Register = on => {
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       const since = await $.clock.now()
-      await update($, board, now => ({ ...now, isBusy: true, since }))
+      await setBoard($, now => ({ ...now, isBusy: true, since }))
     }
 
     return next(e)
@@ -375,7 +410,7 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
       const since = await $.clock.now()
-      await update($, board, now => ({ ...now, isBusy: false, since }))
+      await setBoard($, now => ({ ...now, isBusy: false, since }))
       await save($)
     }
 
@@ -392,13 +427,14 @@ export const register: Register = on => {
     const step = yield* next(e)
     if (step.toolUses.length > 0) {
       const at = await $.clock.now()
-      await update($, board, now => withToolUses(now, step.toolUses, at, isMain))
+      await setBoard($, now => withToolUses(now, step.toolUses, at, isMain))
     }
 
     return step
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const ui = $.ui.resolve(e)
     const [now, seen, reading, at, cwd] = await Promise.all([
       read($, board),
       read($, view),
@@ -408,20 +444,29 @@ export const register: Register = on => {
     ])
 
     return drawPane({
-      ui: $.ui.resolve(e),
+      ui,
       board: now,
       view: seen,
       refresh: reading,
       now: at,
       cwd,
       isWidget: e.props.placement === 'widget',
+      isFocused: e.props.isFocused,
+      // O app de celular ainda não desenha o campo: lá a resposta começa no chat.
+      canType: e.surface !== 'mobile' && 'Input' in ui,
+      draftOf: id => drafts.get(id) ?? '',
       onOpenFile: path => openFile($, path),
       onResolve: async id => {
-        await update($, board, open => withoutDecision(open, id))
+        await setBoard($, open => withoutDecision(open, id))
         await save($)
       },
       onAnswer: (open, label) => answer($, open, label),
       onReply: open => reply($, open),
+      onSelect: id => edit($, id),
+      onEdit: (id, field) => edit($, id, field),
+      onDraft: (id, text) => void drafts.set(id, text),
+      onSubmitText: (open, field, text) => submitText($, open, field, text),
+      onDone: open => send($, open, doneText(open.question)),
       onToggleFiles: () =>
         update($, view, was => ({ ...was, areAllFilesShown: !was.areAllFilesShown })),
       onToggleSettled: () =>
